@@ -1171,11 +1171,7 @@ fn ai(l: &mut List) {
     l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
     l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
     l.toggle(tr("Time until reset"), tr("Next to the numbers"), cfg.ai.time_left, |c| c.ai.time_left ^= true);
-    l.pick(
-        tr("Look for new numbers every"),
-        tr("They change when Claude Code or the other tools write them down"),
-        picks!(cfg.ai.refresh, ai.refresh; tr("30 s") => 30, tr("1 min") => 60, tr("5 min") => 300, tr("15 min") => 900),
-    );
+    l.pick(tr("Look for new numbers every"), "", picks!(cfg.ai.refresh, ai.refresh; tr("30 s") => 30, tr("1 min") => 60, tr("5 min") => 300, tr("15 min") => 900));
     let on = cfg.bar.zone(Island::Ai).is_some();
     let sub = l.room(Island::Ai);
     l.switch(tr("Show this island"), sub, on, Act::Set(Rc::new(move |c| c.bar.put(Island::Ai, (!on).then_some(Zone::Middle)))));

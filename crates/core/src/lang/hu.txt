@@ -803,7 +803,6 @@ resets in {} = {} múlva újraindul
 Time until reset = Idő az újraindulásig
 Next to the numbers = A számok mellett
 Look for new numbers every = Új számok keresése
-They change when Claude Code or the other tools write them down = Akkor változnak, amikor a Claude Code vagy más eszközök leírják őket
 30 s = 30 mp-enként
 1 min = 1 percenként
 5 min = 5 percenként

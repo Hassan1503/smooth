@@ -805,7 +805,6 @@ resets in {} = renova em {}
 Time until reset = Tempo até renovar
 Next to the numbers = Ao lado dos números
 Look for new numbers every = Procurar números novos a cada
-They change when Claude Code or the other tools write them down = Mudam quando o Claude Code ou outras ferramentas os registram
 30 s = 30 s
 1 min = 1 min
 5 min = 5 min
