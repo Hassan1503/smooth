@@ -1001,6 +1001,10 @@ pub struct Ai {
     pub count: Count,
     pub detail: Detail,
     pub warn: bool,
+    /// How often the limits are read again while their island is on the bar, in seconds. The tools decide when their numbers change.
+    pub refresh: u32,
+    /// The bar tells how long until the limit it shows starts over.
+    pub time_left: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
 }
@@ -1212,10 +1216,31 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self {
+            t3: true,
+            claude: true,
+            codex: true,
+            sources: vec![],
+            number: Number::Fullest,
+            count: Count::Left,
+            detail: Detail::Rings,
+            warn: true,
+            refresh: 60,
+            time_left: true,
+            accounts: BTreeMap::new(),
+        }
     }
 }
 impl Ai {
+    /// How long to wait before the limits are read again. Off the bar nobody looks at them all the time.
+    pub fn pause(&self, on_bar: bool) -> u64 {
+        let s = self.refresh.max(30) as u64;
+        if on_bar {
+            s
+        } else {
+            s.max(600)
+        }
+    }
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
@@ -1371,6 +1396,14 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn limits_are_read_often_only_on_the_bar() {
+        let ai = |refresh| Ai { refresh, ..Ai::default() };
+        assert_eq!((ai(60).pause(true), ai(60).pause(false)), (60, 600));
+        assert_eq!((ai(900).pause(true), ai(900).pause(false)), (900, 900));
+        // A hand-written 1 would read the files all the time.
+        assert_eq!(ai(1).pause(true), 30);
+    }
     #[test]
     fn a_reset_touches_only_what_it_names() {
         let mut c = Config::default();
