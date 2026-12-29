@@ -801,7 +801,6 @@ resets in {} = obnova za {}
 Time until reset = Čas do obnovení
 Next to the numbers = Vedle čísel
 Look for new numbers every = Hledat nová čísla každých
-They change when Claude Code or the other tools write them down = Mění se, když je Claude Code nebo jiné nástroje zapíšou
 30 s = 30 s
 1 min = 1 min
 5 min = 5 min

@@ -89,7 +89,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), a.h), whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
-        s.detail = detail(st, i, ctx.monitor);
+        let says = detail(st, i, ctx.monitor);
+        s.detail = says.replace('\n', ", ");
         s.take = match st.pill(ctx.monitor) {
             Pill::Shot if i == Island::Pill => st.shot.map(|s| s.id),
             Pill::Toast if i == Island::Pill => offered(st),
@@ -97,7 +98,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         };
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
-            Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
+            Island::Ai => Some(says).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && st.cfg.bar.meters != Meters::Full => Some(format!("{} · {}", s.label, s.detail)),
@@ -172,7 +173,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                     format!("{} {}: {}{reset}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))
                 })
                 .collect();
-            all.join(", ")
+            all.join("\n")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
@@ -1416,6 +1417,28 @@ mod tests {
         use super::*;
         let says = |count| limit(&Ai { count, ..Default::default() }, 62.0);
         assert_eq!((says(Count::Used), says(Count::Left)), ("62% used".into(), "38% left".into()));
+    }
+
+    #[test]
+    fn the_bubble_has_room_for_every_ai_account() {
+        use super::*;
+        use crate::ui::tests::{screen, state, Easel};
+        use smooth_core::usage::{Plan, Window};
+        let mut st = state();
+        let windows = vec![Window { label: String::new(), used: 58.0, resets_at: utc(&st) + 7200, length: 18000 }];
+        st.accounts = ["Claude", "Codex", "Cursor"].map(|n| Plan { id: n.into(), name: n.into(), maker: n.into(), windows: windows.clone(), ..Default::default() }).into();
+        let out = Easel::new().draw(&st, screen(1080.0), (200.0, H), |ui| draw(ui, Island::Ai));
+        let tip = out.spots[0].tip.clone().unwrap();
+        assert_eq!((tip.lines().count(), out.spots[0].detail.contains('\n')), (3, false), "read aloud it is one sentence");
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let bubble = |t: &str| super::super::size(&st, &sh, screen(1080.0), &What::Tip(t.into()));
+        assert_eq!(bubble("One line").1, 30.0);
+        // One line of the second typeface is higher than that.
+        for family in ["", "Sans Serif Collection"] {
+            sh.set_family(family);
+            let (text, room) = (sh.measure(&tip, 12.5, 400, None), bubble(&tip));
+            assert!(text.0 < room.0 && text.1 <= room.1, "{family} {text:?} in {room:?}");
+        }
     }
 
     #[test]

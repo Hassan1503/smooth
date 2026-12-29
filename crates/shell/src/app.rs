@@ -847,8 +847,7 @@ impl App {
                 let was = std::mem::replace(&mut self.st.now, util::local_now());
                 let was_day = was.div_euclid(86_400);
                 self.remind(was);
-                // LIMITS: the time until a limit starts over has gone down.
-                self.dirty |= topic::CLOCK | topic::AGENDA | topic::LIMITS;
+                self.dirty |= topic::CLOCK | topic::AGENDA;
                 if self.st.now.div_euclid(86_400) != was_day {
                     self.dirty |= topic::GITHUB;
                     if !self.st.cfg.feeds.github.is_empty() {

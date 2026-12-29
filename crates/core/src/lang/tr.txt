@@ -806,7 +806,6 @@ resets in {} = {} sonra yenilenir
 Time until reset = Yenilenmeye kalan süre
 Next to the numbers = Sayıların yanında
 Look for new numbers every = Yeni sayılara bakma sıklığı
-They change when Claude Code or the other tools write them down = Claude Code veya diğer araçlar yazdığında değişir
 30 s = 30 sn
 1 min = 1 dk
 5 min = 5 dk

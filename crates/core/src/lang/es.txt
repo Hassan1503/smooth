@@ -808,7 +808,6 @@ resets in {} = se restablece en {}
 Time until reset = Tiempo hasta el reinicio
 Next to the numbers = Junto a los números
 Look for new numbers every = Buscar números nuevos cada
-They change when Claude Code or the other tools write them down = Cambian cuando Claude Code u otras herramientas los anotan
 30 s = 30 s
 1 min = 1 min
 5 min = 5 min

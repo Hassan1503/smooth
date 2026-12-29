@@ -803,7 +803,6 @@ resets in {} = {} 후 초기화
 Time until reset = 초기화까지 남은 시간
 Next to the numbers = 숫자 옆에 표시
 Look for new numbers every = 새 숫자 확인 간격
-They change when Claude Code or the other tools write them down = Claude Code 등의 도구가 기록할 때 바뀝니다
 30 s = 30초
 1 min = 1분
 5 min = 5분

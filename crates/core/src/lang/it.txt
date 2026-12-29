@@ -800,7 +800,6 @@ resets in {} = ripristino tra {}
 Time until reset = Tempo al ripristino
 Next to the numbers = Accanto ai numeri
 Look for new numbers every = Cerca nuovi numeri ogni
-They change when Claude Code or the other tools write them down = Cambiano quando Claude Code o gli altri strumenti li scrivono
 30 s = 30 s
 1 min = 1 min
 5 min = 5 min

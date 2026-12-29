@@ -806,7 +806,6 @@ resets in {} = đặt lại sau {}
 Time until reset = Thời gian đến khi đặt lại
 Next to the numbers = Cạnh các con số
 Look for new numbers every = Tìm số mới mỗi
-They change when Claude Code or the other tools write them down = Chúng thay đổi khi Claude Code hoặc công cụ khác ghi lại
 30 s = 30 giây
 1 min = 1 phút
 5 min = 5 phút

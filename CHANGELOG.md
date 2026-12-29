@@ -23,8 +23,9 @@ Not released yet. This is what is in so far; more is on its way.
 - In Start, the right arrow reaches what can be done with a result, such as running it as administrator.
 - Dates work when you add an event or a to-do, in every language: "Dentist 5 January", "Trip May 5, 2028", "Zahnarzt am 5. Januar um 15 Uhr".
 - The wheel turns the calendar of the home panel, by weeks or by months.
-- AI limits: the bar tells how long until the limit it shows starts over, next to its number and when you point at it. Choose how often
-  Smooth looks for new numbers, from every 30 seconds to every 15 minutes, under Settings → AI limits.
+- AI limits: point at them on the bar to see how long until they start over, if that is known. The bar can also show them as numbers, with
+  that time next to each. Choose that, and how often Smooth looks for new numbers, from every 30 seconds to every 15 minutes, under
+  Settings → AI limits.
 - AI limits: accounts of T3 Code are found when it works in WSL, too, and a click on a notification of the Claude app opens the session it came
   from.
 - The bar has a left and a right end now. Drag any island there, also the pill and the clock, or choose its place under Settings → Islands.
