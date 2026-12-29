@@ -166,7 +166,12 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(&st.cfg.bar, s.down), tr("Upload"), speed(&st.cfg.bar, s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}: {}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))).collect();
+            let all: Vec<_> = on_bar(st)
+                .map(|(p, w)| {
+                    let reset = w.left(utc(st)).map_or(String::new(), |s| format!(", {}", tr("resets in {}").replace("{}", &span(s))));
+                    format!("{} {}: {}{reset}", p.name, super::widgets::window_name(&w), limit(&st.cfg.ai, w.used))
+                })
+                .collect();
             all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
@@ -727,6 +732,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(5.0);
                 }
                 f.sized(&percent(shown), &percent(1.0), 13.0, 600, c.text);
+                if let Some(left) = w.left(utc(st)).filter(|_| cfg.time_left) {
+                    f.gap(5.0);
+                    // As wide as it usually gets, so that the island keeps its size from one minute to the next.
+                    f.sized(&span(left), &span(23 * 3600 + 59 * 60), 12.5, 400, c.dim);
+                }
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);

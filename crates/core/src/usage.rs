@@ -52,6 +52,10 @@ impl Window {
         let over = self.resets_at > 0 && now >= self.resets_at;
         Window { used: if over { 0.0 } else { self.used }, ..self.clone() }
     }
+    /// Seconds until it starts over, when somebody said when.
+    pub fn left(&self, now: i64) -> Option<i64> {
+        (self.resets_at > now).then_some(self.resets_at - now)
+    }
     /// How much of its time has gone by, 0–1.
     pub fn gone(&self, now: i64) -> Option<f32> {
         let left = self.resets_at - now;
@@ -307,6 +311,12 @@ mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { label: String::new(), used, resets_at, length }
+    }
+    #[test]
+    fn tells_the_time_left_only_when_known() {
+        assert_eq!(win(40.0, 1000, 3600).left(400), Some(600));
+        assert_eq!(win(40.0, 1000, 3600).left(1000), None);
+        assert_eq!(win(40.0, 0, 3600).left(400), None);
     }
     #[test]
     fn ignores_nonfinite_custom_usage() {

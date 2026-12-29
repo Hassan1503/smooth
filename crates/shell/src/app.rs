@@ -847,7 +847,8 @@ impl App {
                 let was = std::mem::replace(&mut self.st.now, util::local_now());
                 let was_day = was.div_euclid(86_400);
                 self.remind(was);
-                self.dirty |= topic::CLOCK | topic::AGENDA;
+                // LIMITS: the time until a limit starts over has gone down.
+                self.dirty |= topic::CLOCK | topic::AGENDA | topic::LIMITS;
                 if self.st.now.div_euclid(86_400) != was_day {
                     self.dirty |= topic::GITHUB;
                     if !self.st.cfg.feeds.github.is_empty() {
@@ -1052,7 +1053,7 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, self.st.cfg.ai.pause(self.st.cfg.bar.zone(Island::Ai).is_some()) * 1000);
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
