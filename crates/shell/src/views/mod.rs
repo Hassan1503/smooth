@@ -220,7 +220,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => {
             let (w, h) = sh.measure(t, 12.5, 400, None);
             let line = h / t.split('\n').count() as f32;
-            (w.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0 + (h - line).ceil())
+            // Never lower than the text: after the first, a line without room is not drawn.
+            (w.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, (30.0 + (h - line)).max(h).ceil())
         }
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,

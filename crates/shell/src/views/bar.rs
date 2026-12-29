@@ -1429,10 +1429,16 @@ mod tests {
         st.accounts = ["Claude", "Codex", "Cursor"].map(|n| Plan { id: n.into(), name: n.into(), maker: n.into(), windows: windows.clone(), ..Default::default() }).into();
         let out = Easel::new().draw(&st, screen(1080.0), (200.0, H), |ui| draw(ui, Island::Ai));
         let tip = out.spots[0].tip.clone().unwrap();
+        assert_eq!((tip.lines().count(), out.spots[0].detail.contains('\n')), (3, false), "read aloud it is one sentence");
         let sh = smooth_compose::Gfx::fonts().unwrap();
-        let (text, bubble) = (sh.measure(&tip, 12.5, 400, None), super::super::size(&st, &sh, screen(1080.0), &What::Tip(tip)));
-        assert!(text.0 < bubble.0 && text.1 < bubble.1, "{text:?} in {bubble:?}");
-        assert_eq!(super::super::size(&st, &sh, screen(1080.0), &What::Tip("One line".into())).1, 30.0);
+        let bubble = |t: &str| super::super::size(&st, &sh, screen(1080.0), &What::Tip(t.into()));
+        assert_eq!(bubble("One line").1, 30.0);
+        // One line of the second typeface is higher than that.
+        for family in ["", "Sans Serif Collection"] {
+            sh.set_family(family);
+            let (text, room) = (sh.measure(&tip, 12.5, 400, None), bubble(&tip));
+            assert!(text.0 < room.0 && text.1 <= room.1, "{family} {text:?} in {room:?}");
+        }
     }
 
     #[test]
