@@ -29,6 +29,15 @@ const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 /// The most room for words of one's own.
 const WORDS_W: f32 = 320.0;
+/// A ring with a number in it: how large it is, how thick its line, how much room for the number, and how far it is from the
+/// edges of its island.
+const RING: f32 = 28.0;
+const RING_LINE: f32 = 2.6;
+const RING_ROOM: f32 = 19.0;
+const RING_EDGE: f32 = (H - RING) / 2.0;
+/// The same for a battery, without the end it has on the right.
+const BATTERY: (f32, f32) = (30.0, 16.0);
+const BATTERY_ROOM: f32 = 23.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out along the bar: from left to right, or `down`. Without a painter it only measures.
@@ -84,8 +93,8 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         if self.down {
             // Smaller, if it has to be, but with the same height.
-            let fit = (self.h - 7.0) / self.wide(s, size, weight).max(self.wide(like, size, weight)).max(1.0);
-            return self.add((size * 1.2).ceil(), |ui, r| ui.center(s, r, (size * fit.min(1.0) * 4.0).floor().max(32.0) / 4.0, weight, col));
+            let fit = snug(size, self.wide(s, size, weight).max(self.wide(like, size, weight)), self.h - 7.0);
+            return self.add((size * 1.2).ceil(), |ui, r| ui.center(s, r, fit, weight, col));
         }
         let w = self.wide(s, size, weight).max(self.wide(like, size, weight)).ceil() + 1.0;
         let sh = self.sh;
@@ -149,8 +158,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(says).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
-            // What was left out, and which number it is.
-            i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
+            // What was left out, and which number it is. One in the ring has taken the place of the sign.
+            i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full || i == Island::Memory && st.cfg.bar.numbers_inside) => Some(format!("{} · {}", s.label, s.detail)),
             Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Pill if st.pill(ctx.monitor) != Pill::Idle => None,
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
@@ -287,7 +296,10 @@ pub fn part(used: u64, total: u64) -> f32 {
     used as f32 / total.max(1) as f32
 }
 pub fn percent(v: f32) -> String {
-    smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
+    smooth_core::i18n::percent(hundredths(v))
+}
+fn hundredths(v: f32) -> u32 {
+    (v.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 pub fn load_color(c: &Palette, v: f32) -> Color {
     if v > 0.92 {
@@ -357,6 +369,38 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
         sign(ui, glyph, r, 10.0, c.dim);
     });
+}
+/// The size for a text that would be so wide, where there is only so much room. It never gets too small to read.
+fn snug(size: f32, wide: f32, room: f32) -> f32 {
+    (size * (room / wide.max(1.0)).min(1.0) * 4.0).floor().max(32.0) / 4.0
+}
+/// A number in the middle of `r`, in a ring or a battery with so much room. It has no sign for percent: with one it would be
+/// too small to read.
+fn figure(ui: &Ui, n: u32, r: Rect, room: f32) {
+    let s = n.to_string();
+    let size = snug(12.0, ui.p.measure(&s, 12.0, 600), room);
+    // The digits in the middle, seven tenths of the size high, and not the line they are on. It has more room above them.
+    let up = ui.p.shared().baseline(&s, size, 600) - 0.35 * size;
+    ui.center(&s, r.offset(0.0, -up), size, 600, ui.c.text);
+}
+/// A battery with its number in it. Those of the icon font are too small for one.
+fn battery(f: &mut Flow, b: &smooth_platform::power::Battery) {
+    let c = f.c;
+    let (w, h) = BATTERY;
+    let (all, col) = (w + 3.0, battery_color(b, &c, c.text));
+    f.add(if f.down { h } else { all }, |ui, r| {
+        let all = r.center(all, h);
+        // From right to left it looks the same, like the one of the font.
+        let part = |x: f32, y: f32, w: f32, h: f32| ui.fixed(rect(all.x + x, all.y + y, w, h), all);
+        ui.p.stroke(part(0.0, 0.0, w, h), 5.0, 1.2, col.alpha(0.6));
+        ui.p.fill(part(w + 1.0, h / 2.0 - 2.8, 2.0, 5.6), 1.0, col.alpha(0.6));
+        ui.p.fill(part(2.0, 2.0, ((w - 4.0) * b.percent as f32 / 100.0).max(3.0), h - 4.0), 3.4, col.alpha(if col == c.text { 0.27 } else { 0.42 }));
+        figure(ui, b.percent.into(), part(0.0, 0.0, w, h), BATTERY_ROOM);
+    });
+    if b.plugged {
+        f.step(2.0);
+        f.icon(g::BOLT, 10.0, battery_color(b, &c, c.dim));
+    }
 }
 /// The last `n` loads.
 pub fn curve(ui: &Ui, r: Rect, loads: &std::collections::VecDeque<f32>, n: usize, width: f32) {
@@ -607,9 +651,12 @@ fn filled(f: &mut Flow, form: Meters, glyph: char, used: u64, total: u64) {
     f.gap(8.0);
     f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
     f.gap(6.0);
-    // As wide as with a digit after the point, which is not always there.
+    taken(f, used, total);
+}
+/// As wide as with a digit after the point, which is not always there.
+fn taken(f: &mut Flow, used: u64, total: u64) {
     const GB: u64 = 1 << 30;
-    f.sized(&bytes(used), &bytes(total / GB * GB + GB * 4 / 5), 12.5, 400, c.dim);
+    f.sized(&bytes(used), &bytes(total / GB * GB + GB * 4 / 5), 12.5, 400, f.c.dim);
 }
 /// How hard something works, now and lately. `None`: nobody knows.
 fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std::collections::VecDeque<f32>) {
@@ -695,13 +742,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
                             (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
                             (Symbol::Battery, Some(b)) => {
-                                f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
                                 let low = b.percent <= Status::LOW && !b.plugged;
                                 let number = match st.cfg.status.battery_percent {
                                     Percentage::Always => true,
                                     Percentage::Low => low,
                                     Percentage::Never => false,
                                 };
+                                if number && st.cfg.bar.numbers_inside {
+                                    battery(f, b);
+                                    continue;
+                                }
+                                f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
                                 if number {
                                     f.step(3.0);
                                     f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), if f.down { 11.0 } else { 12.5 }, 400, c.dim);
@@ -753,8 +804,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         true => st.cfg.bar.meters,
         false => Meters::Full,
     };
+    // Whether its number is in the ring, in the place of the sign.
+    let inside = st.cfg.bar.numbers_inside && i == Island::Memory && form != Meters::Number;
     // A ring is as far from the round end as from the edges.
     let (before, after) = match form {
+        Meters::Full if inside => (RING_EDGE, 14.0),
+        _ if inside => (RING_EDGE, RING_EDGE),
         _ if f.down => (8.0, 9.0),
         Meters::Full => (10.0, 14.0),
         Meters::Compact if i != Island::Network => (8.0, 11.0),
@@ -762,6 +817,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     };
     f.gap(before);
     match i {
+        Island::Memory if inside => {
+            let (used, total) = (st.stats.mem_used, st.stats.mem_total);
+            let v = part(used, total);
+            f.add(RING, |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), (RING - RING_LINE) / 2.0, RING_LINE, v, load_color(&c, v), c.track);
+                figure(ui, hundredths(v), r, RING_ROOM);
+            });
+            if form == Meters::Full {
+                f.gap(8.0);
+                taken(f, used, total);
+            }
+        }
         Island::Memory => filled(f, form, g::MEMORY, st.stats.mem_used, st.stats.mem_total),
         Island::Cpu => busy(f, form, g::CPU, Some(st.stats.cpu), &st.cpu),
         Island::Gpu => match gpu(st) {
@@ -836,8 +903,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // Small things, quiet until a limit is nearly used up. The rest is a click away.
             let quiet = matches!(cfg.detail, Detail::Rings | Detail::Apart);
             let marks = matches!(cfg.detail, Detail::Apart | Detail::Marks);
+            // A mark or a second ring leaves no room for a number.
+            let inside = st.cfg.bar.numbers_inside && !quiet && !marks && !cfg.both;
             // The rings, their lines, and the mark in them.
             let (size, width, mark) = match (marks, cfg.both) {
+                _ if inside => (RING, RING_LINE, 0.0),
                 (true, true) => (29.0, 2.2, 11.0),
                 (true, false) => (26.0, 2.3, 13.0),
                 (false, both) if quiet || both => (23.5, 2.3, 0.0),
@@ -861,13 +931,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             }
             let edge = (f.h - size) / 2.0;
+            // Whether the last thing is a ring with nothing next to it.
+            let mut bare = false;
             for (i, (p, windows)) in all.iter().enumerate() {
                 let ringed = !windows.is_empty();
                 match i {
-                    0 if quiet && ringed => f.x = edge,
+                    0 if (quiet || inside) && ringed => f.x = edge,
                     0 => f.gap(if f.down { 3.0 } else { 0.0 }),
-                    _ => f.gap(if quiet && ringed { 8.0 } else { 12.0 }),
+                    _ => f.gap(if (quiet || bare) && ringed { 8.0 } else { 12.0 }),
                 }
+                bare = (quiet || inside) && ringed;
                 let mark = if ringed { mark } else { 16.0 };
                 if ringed || marks {
                     f.add(if ringed { size } else { mark }, |ui, r| {
@@ -875,9 +948,23 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         if let Some(p) = p.filter(|_| marks) {
                             super::marks::draw(ui.p, &p.maker, r.center(mark, mark), c.text);
                         }
+                        if let Some(w) = windows.first().filter(|_| inside) {
+                            figure(ui, hundredths(cfg.shown(w.used / 100.0)), r, RING_ROOM);
+                        }
                     });
                 }
                 let Some(p) = p.filter(|_| !(quiet && ringed)) else { continue };
+                if let Some(w) = windows.first().filter(|_| inside) {
+                    // An upright bar has no room for more than the ring.
+                    let name = (cfg.detail == Detail::Names && !f.down).then(|| p.name.clone());
+                    let left = w.left(utc(st)).filter(|_| cfg.time_left && !f.down).map(span);
+                    for s in [name, left].into_iter().flatten() {
+                        f.gap(7.0);
+                        f.text(&s, 12.5, 400, c.dim);
+                        bare = false;
+                    }
+                    continue;
+                }
                 f.step(if ringed || marks { 7.0 } else { 0.0 });
                 if cfg.detail == Detail::Names && !f.down {
                     f.text(&p.name, 12.5, 400, c.dim);
@@ -899,7 +986,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&b.text(), 13.0, 600, if b.amount > 0.0 { c.text } else { c.bad });
                 }
             }
-            if quiet && all.last().is_some_and(|x| !x.1.is_empty()) {
+            if bare {
                 f.x += edge;
                 return;
             }
@@ -1880,16 +1967,77 @@ mod tests {
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let mut st = State::new(Default::default(), plain());
         st.stats.gpus = vec![Gpu { celsius: Some(50.0), total: 8 << 30, ..Default::default() }];
-        for shows in GpuShows::ALL {
-            st.cfg.bar.gpu = *shows;
+        for (shows, inside) in GpuShows::ALL.iter().flat_map(|s| [(*s, false), (*s, true)]) {
+            (st.cfg.bar.gpu, st.cfg.bar.numbers_inside) = (shows, inside);
             for i in Island::ALL.iter().copied().filter(|i| i.meter()) {
                 let mut width = |form| {
                     st.cfg.bar.meters = form;
                     size(&st, &sh, ctx, i).0
                 };
                 let [full, compact, number] = [Meters::Full, Meters::Compact, Meters::Number].map(&mut width);
-                assert!(compact < full || *shows == GpuShows::Temperature && i == Island::Gpu, "{i:?} {compact} {full}");
-                assert!(number < compact || i == Island::Network, "{i:?} {number} {compact}");
+                assert!(compact < full || shows == GpuShows::Temperature && i == Island::Gpu, "{i:?} {compact} {full}");
+                // Nothing is as short as a ring with its number in it.
+                assert!(number < compact || i == Island::Network || inside && i == Island::Memory, "{i:?} {number} {compact}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_inside_takes_no_room_beside_it() {
+        use super::*;
+        use crate::ui::tests::{screen, state, Easel};
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let mut st = state();
+        (st.stats.mem_total, st.stats.mem_used) = (32 << 30, 27 << 30);
+        st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: true, saver: false, minutes: None });
+        // Not at the turn of a minute, so that it is told in the same words all the time.
+        let windows = [5 * 3600, 7 * 86400].map(|length| Window { used: 58.0, resets_at: utc(&st) + 7230, length, ..Default::default() });
+        st.accounts = vec![Plan { name: "Claude".into(), maker: "Claude".into(), windows: windows.to_vec(), ..Default::default() }];
+        // How much shorter an island is with the number inside.
+        let less = |st: &mut State, i: Island| {
+            let [beside, inside] = [false, true].map(|on| {
+                st.cfg.bar.numbers_inside = on;
+                st.cfg.bar.edge.turn(size(st, &sh, screen(1080.0), i)).0
+            });
+            beside - inside
+        };
+        for edge in [Edge::Bottom, Edge::Left] {
+            st.cfg.bar.edge = edge;
+            for detail in Detail::ALL {
+                st.cfg.ai.detail = *detail;
+                let less = less(&mut st, Island::Ai);
+                // Where a mark or another ring is in the ring, the number stays where it was.
+                assert_eq!(less > 0.0, matches!(detail, Detail::Numbers | Detail::Names), "{edge:?} {detail:?} {less}");
+            }
+            assert!(less(&mut st, Island::Memory) > 10.0 && less(&mut st, Island::Status) > 0.0, "{edge:?}");
+            st.cfg.ai.both = true;
+            st.cfg.status.battery_percent = Percentage::Never;
+            assert_eq!((less(&mut st, Island::Ai), less(&mut st, Island::Status)), (0.0, 0.0), "{edge:?}");
+            (st.cfg.ai.both, st.cfg.status.battery_percent) = (false, Percentage::Always);
+        }
+        // Without the sign it is told what the ring is about.
+        st.cfg.bar.edge = Edge::Bottom;
+        let mut tip = |on| {
+            st.cfg.bar.numbers_inside = on;
+            Easel::new().draw(&st, screen(1080.0), (200.0, H), |ui| draw(ui, Island::Memory)).spots[0].tip.clone()
+        };
+        assert_eq!((tip(true), tip(false)), (Some("Memory · 84%, 27 GB".into()), None));
+    }
+
+    #[test]
+    fn every_number_fits_into_its_ring_and_its_battery() {
+        use super::*;
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        for family in ["", "Verdana", "Sans Serif Collection"] {
+            sh.set_family(family);
+            for s in (0..=100).map(|n: u32| n.to_string()) {
+                let half = |room| {
+                    let size = snug(12.0, sh.measure(&s, 12.0, 600, None).0, room);
+                    (sh.measure(&s, size, 600, None).0 / 2.0, 0.35 * size)
+                };
+                let ((w, h), battery) = (half(RING_ROOM), half(BATTERY_ROOM));
+                assert!(w.hypot(h) < RING / 2.0 - RING_LINE, "{family} {s}: its corners touch the ring");
+                assert!(battery.0 < BATTERY.0 / 2.0 - 2.0, "{family} {s} in the battery");
             }
         }
     }

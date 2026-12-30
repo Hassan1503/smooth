@@ -11,6 +11,8 @@ those who use Smooth: what they will notice, in plain words.
   that time next to each unless it stands upright. Choose that, and how often Smooth looks for new numbers, from every 30 seconds to every
   15 minutes, under Settings → AI limits. If Smooth asks Claude Code and Codex themselves, it does so about every half hour, whatever you
   choose there.
+- The numbers of memory and of AI limits are in their rings, and the one of the battery is in the battery, so the bar needs less room. If you
+  want them next to it again, turn off Settings → Islands → Numbers inside.
 
 ### Fixed
 

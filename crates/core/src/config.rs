@@ -524,6 +524,8 @@ pub struct Bar {
     /// Show a window whole while pointing at its preview.
     pub peek: bool,
     pub meters: Meters,
+    /// The numbers of memory, of AI limits and of the battery are in their ring or symbol, not next to it.
+    pub numbers_inside: bool,
     pub disk: DiskShows,
     /// Which drive the disk island is about, by its letter. Empty is the first one, `all` all of them together.
     pub drive: String,
@@ -1168,6 +1170,7 @@ impl Default for Bar {
             previews: Previews::Always,
             peek: false,
             meters: Meters::Full,
+            numbers_inside: true,
             disk: DiskShows::Free,
             drive: String::new(),
             adapter: String::new(),
