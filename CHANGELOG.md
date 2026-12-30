@@ -12,6 +12,13 @@ those who use Smooth: what they will notice, in plain words.
   15 minutes, under Settings → AI limits. If Smooth asks Claude Code and Codex themselves, it does so about every half hour, whatever you
   choose there.
 
+### Fixed
+
+- Reminders before an event also come while the clock shows seconds. Until now they did not, and the GitHub island was late for the new day.
+- The settings show at once what Smooth finds out while they are open: what came of asking for your AI limits, whether Windows lets it read
+  notifications, and which drives and graphics cards there are. The note that a card does not tell its temperature goes away when it does.
+- The panel of the AI limits has the icons of the programs as soon as they are loaded. After a start that could take up to a minute.
+
 ## 0.7.1
 
 ### Fixed

@@ -277,6 +277,8 @@ pub struct App {
     /// What the network thread keeps an eye on.
     watched: net::Watch,
     timers: Vec<(Tick, Instant)>,
+    /// When `Tick::Minute` came last. `State::now` moves on in between, with the seconds of the clock and when a panel opens.
+    minute: i64,
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
     pub unsaved: Unsaved,
@@ -420,6 +422,10 @@ fn written(path: &Path) -> Option<SystemTime> {
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
+/// What the settings know only from measuring: the drives, the network adapter, and which cards tell their temperature.
+fn listed(s: &stats::Stats) -> (Vec<String>, &str, Vec<(u64, bool)>) {
+    (s.disks.iter().map(|d| d.name()).collect(), &s.adapter, s.gpus.iter().map(|g| (g.id, g.celsius.is_some())).collect())
+}
 /// What a song is remembered by.
 fn song_key(t: &media::Track) -> String {
     format!("{}\n{}", t.title, t.artist)
@@ -489,6 +495,7 @@ impl App {
             microphones: false,
             watched: Default::default(),
             timers: vec![],
+            minute: util::local_now(),
             next_track: None,
             unsaved: Unsaved::default(),
             writer,
@@ -896,7 +903,8 @@ impl App {
         match t {
             Tick::StartGroup => self.arm_start_group(),
             Tick::Minute => {
-                let was = std::mem::replace(&mut self.st.now, util::local_now());
+                self.st.now = util::local_now();
+                let was = std::mem::replace(&mut self.minute, self.st.now);
                 let was_day = was.div_euclid(86_400);
                 self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1709,6 +1717,10 @@ impl App {
             }
             Msg::Stats(s, top) => {
                 let was = views::bar::meters(st);
+                if listed(&s) != listed(&st.stats) {
+                    // The settings list them.
+                    self.dirty |= topic::VIEW;
+                }
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 st.gpu.next(s.gpus.iter().map(|g| (g.id, g.load)), 60);
@@ -3782,6 +3794,13 @@ mod tests {
         assert_eq!(measure_every(true, false, true, 0), Some(0));
         assert_eq!(measure_every(true, false, true, 1), Some(250));
         assert_eq!(measure_every(true, false, true, 2), Some(5000));
+    }
+    /// Or the settings would go on saying that a card does not tell its temperature.
+    #[test]
+    fn the_first_temperature_is_news_but_not_every_other() {
+        let card = |celsius| stats::Stats { gpus: vec![stats::Gpu { celsius, ..Default::default() }], ..Default::default() };
+        assert_ne!(listed(&card(None)), listed(&card(Some(50.0))));
+        assert_eq!(listed(&card(Some(50.0))), listed(&card(Some(51.0))));
     }
 
     #[test]
