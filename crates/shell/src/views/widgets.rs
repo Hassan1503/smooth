@@ -505,7 +505,7 @@ fn group(ui: &mut Ui, r: Rect, group: &[&Plan]) {
                 let long = ui.p.measure(&name, 12.5, 400) + 6.0;
                 ui.text(&name, t.cut_left(long), 12.5, 400, c.dim);
                 // Of a limit on spending the sum says more than the time.
-                let more = w.money(st.cfg.ai.shown(v)).map(|m| m.text()).or_else(|| (w.resets_at > now).then(|| span(w.resets_at - now)));
+                let more = w.money(st.cfg.ai.shown(v)).map(|m| m.text()).or_else(|| w.left(now).map(span));
                 ui.text(&more.unwrap_or_default(), t, 12.0, 400, c.faint);
                 limit_bar(ui, rect(r.x, r.y + 22.0, r.w, 5.0), &w);
             }
@@ -547,11 +547,10 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let shown = st.cfg.ai.shown(v);
         let mut t = l.cut_top(20.0);
         ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
-        let left = w.resets_at - now;
-        let when = match left {
+        let when = match w.left(now) {
             _ if w.resets_at == 0 => String::new(),
-            1.. => tr("resets in {}").replace("{}", &span(left)),
-            _ => tr("just reset").into(),
+            Some(left) => tr("resets in {}").replace("{}", &span(left)),
+            None => tr("just reset").into(),
         };
         let long = ui.p.measure(&when, 12.0, 400) + 6.0;
         ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);

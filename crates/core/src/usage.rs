@@ -64,9 +64,9 @@ impl Window {
         let over = self.resets_at > 0 && now >= self.resets_at;
         Window { used: if over { 0.0 } else { self.used }, ..self.clone() }
     }
-    /// Seconds until it starts over, when somebody said when.
+    /// Seconds until it starts over, when somebody said when. Never less than a minute: what tells it is painted once a minute.
     pub fn left(&self, now: i64) -> Option<i64> {
-        (self.resets_at > now).then_some(self.resets_at - now)
+        (self.resets_at > now).then(|| (self.resets_at - now).max(60))
     }
     /// How much of its time has gone by, 0–1.
     pub fn gone(&self, now: i64) -> Option<f32> {
@@ -401,6 +401,7 @@ mod tests {
     #[test]
     fn tells_the_time_left_only_when_known() {
         assert_eq!(win(40.0, 1000, 3600).left(400), Some(600));
+        assert_eq!(win(40.0, 1000, 3600).left(970), Some(60), "seconds would stand still");
         assert_eq!(win(40.0, 1000, 3600).left(1000), None);
         assert_eq!(win(40.0, 0, 3600).left(400), None);
     }
