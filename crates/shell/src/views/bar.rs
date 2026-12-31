@@ -374,14 +374,18 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
 fn snug(size: f32, wide: f32, room: f32) -> f32 {
     (size * (room / wide.max(1.0)).min(1.0) * 4.0).floor().max(32.0) / 4.0
 }
-/// A number in the middle of `r`, in a ring or a battery with so much room. It has no sign for percent: with one it would be
-/// too small to read.
+/// The size of a number in a ring or a battery with so much room, and how high its digits are.
+fn digits(sh: &Shared, s: &str, room: f32) -> (f32, f32) {
+    let size = snug(12.0, sh.measure(s, 12.0, 600, None).0, room);
+    (size, 0.7 * size)
+}
+/// That number in the middle of `r`. It has no sign for percent: with one it would be too small to read.
 fn figure(ui: &Ui, n: u32, r: Rect, room: f32) {
     let s = n.to_string();
-    let size = snug(12.0, ui.p.measure(&s, 12.0, 600), room);
-    // The digits in the middle, seven tenths of the size high, and not the line they are on. It has more room above them.
-    let up = ui.p.shared().baseline(&s, size, 600) - 0.35 * size;
-    ui.center(&s, r.offset(0.0, -up), size, 600, ui.c.text);
+    let sh = ui.p.shared();
+    let (size, high) = digits(sh, &s, room);
+    // The digits are in the middle, and not the line they are on. It has more room above them.
+    ui.center(&s, r.offset(0.0, high / 2.0 - sh.baseline(&s, size, 600)), size, 600, ui.c.text);
 }
 /// A battery with its number in it. Those of the icon font are too small for one.
 fn battery(f: &mut Flow, b: &smooth_platform::power::Battery) {
@@ -392,14 +396,18 @@ fn battery(f: &mut Flow, b: &smooth_platform::power::Battery) {
         let all = r.center(all, h);
         // From right to left it looks the same, like the one of the font.
         let part = |x: f32, y: f32, w: f32, h: f32| ui.fixed(rect(all.x + x, all.y + y, w, h), all);
-        ui.p.stroke(part(0.0, 0.0, w, h), 5.0, 1.2, col.alpha(0.6));
-        ui.p.fill(part(w + 1.0, h / 2.0 - 2.8, 2.0, 5.6), 1.0, col.alpha(0.6));
+        // A contrast theme has no fainter colours.
+        let rim = col.alpha(if c.edge.is_some() { 1.0 } else { 0.6 });
+        ui.p.stroke(part(0.0, 0.0, w, h), 5.0, 1.2, rim);
+        ui.p.fill(part(w + 1.0, h / 2.0 - 2.8, 2.0, 5.6), 1.0, rim);
         ui.p.fill(part(2.0, 2.0, ((w - 4.0) * b.percent as f32 / 100.0).max(3.0), h - 4.0), 3.4, col.alpha(if col == c.text { 0.27 } else { 0.42 }));
         figure(ui, b.percent.into(), part(0.0, 0.0, w, h), BATTERY_ROOM);
     });
-    if b.plugged {
+    // In a contrast theme the colour alone cannot tell a battery that saves energy from one that is nearly empty.
+    let sign = if b.plugged { Some(g::BOLT) } else { (b.saver && c.edge.is_some()).then_some(g::LEAF) };
+    if let Some(sign) = sign {
         f.step(2.0);
-        f.icon(g::BOLT, 10.0, battery_color(b, &c, c.dim));
+        f.icon(sign, 10.0, battery_color(b, &c, c.dim));
     }
 }
 /// The last `n` loads.
@@ -903,8 +911,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // Small things, quiet until a limit is nearly used up. The rest is a click away.
             let quiet = matches!(cfg.detail, Detail::Rings | Detail::Apart);
             let marks = matches!(cfg.detail, Detail::Apart | Detail::Marks);
-            // A mark or a second ring leaves no room for a number.
-            let inside = st.cfg.bar.numbers_inside && !quiet && !marks && !cfg.both;
+            let inside = st.cfg.bar.numbers_inside && cfg.number_fits();
             // The rings, their lines, and the mark in them.
             let (size, width, mark) = match (marks, cfg.both) {
                 _ if inside => (RING, RING_LINE, 0.0),
@@ -2007,7 +2014,7 @@ mod tests {
                 st.cfg.ai.detail = *detail;
                 let less = less(&mut st, Island::Ai);
                 // Where a mark or another ring is in the ring, the number stays where it was.
-                assert_eq!(less > 0.0, matches!(detail, Detail::Numbers | Detail::Names), "{edge:?} {detail:?} {less}");
+                assert!(if st.cfg.ai.number_fits() { less > 0.0 } else { less == 0.0 }, "{edge:?} {detail:?} {less}");
             }
             assert!(less(&mut st, Island::Memory) > 10.0 && less(&mut st, Island::Status) > 0.0, "{edge:?}");
             st.cfg.ai.both = true;
@@ -2032,8 +2039,8 @@ mod tests {
             sh.set_family(family);
             for s in (0..=100).map(|n: u32| n.to_string()) {
                 let half = |room| {
-                    let size = snug(12.0, sh.measure(&s, 12.0, 600, None).0, room);
-                    (sh.measure(&s, size, 600, None).0 / 2.0, 0.35 * size)
+                    let (size, high) = digits(&sh, &s, room);
+                    (sh.measure(&s, size, 600, None).0 / 2.0, high / 2.0)
                 };
                 let ((w, h), battery) = (half(RING_ROOM), half(BATTERY_ROOM));
                 assert!(w.hypot(h) < RING / 2.0 - RING_LINE, "{family} {s}: its corners touch the ring");

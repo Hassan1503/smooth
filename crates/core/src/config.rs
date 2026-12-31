@@ -125,7 +125,7 @@ choice!(
     Symbol { Clock, Weather, Network, Sound, Battery, Microphone, Camera }
 );
 choice!(
-    /// When the battery has its percentage next to it.
+    /// When the battery shows its percentage.
     Percentage { Always, Low, Never }
 );
 choice!(
@@ -1353,6 +1353,10 @@ impl Ai {
             Count::Left => 1.0 - used,
             Count::Used => used,
         }
+    }
+    /// Whether a ring on the bar has room for its number. The mark of a service or a second ring would be in its place.
+    pub fn number_fits(&self) -> bool {
+        matches!(self.detail, Detail::Numbers | Detail::Names) && !self.both
     }
 }
 impl Config {

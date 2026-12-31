@@ -822,7 +822,11 @@ fn islands(l: &mut List) {
             picks!(cfg.bar.meters, bar.meters; tr("Full") => Meters::Full, tr("Compact") => Meters::Compact, tr("Only the number") => Meters::Number),
         );
     }
-    if [Island::Memory, Island::Ai].iter().any(|i| cfg.bar.zone(*i).is_some()) || st.battery.is_some() && cfg.status.shows(Symbol::Battery) {
+    // Only while one of them shows a number that could be in it.
+    let memory = cfg.bar.zone(Island::Memory).is_some() && (cfg.bar.meters != Meters::Number || cfg.bar.edge.upright());
+    let ai = cfg.bar.zone(Island::Ai).is_some() && cfg.ai.number_fits();
+    let battery = st.battery.is_some() && cfg.status.shows(Symbol::Battery) && cfg.status.battery_percent != Percentage::Never;
+    if memory || ai || battery {
         l.toggle(tr("Numbers inside"), tr("In the rings of memory and AI limits, and in the battery"), cfg.bar.numbers_inside, |c| c.bar.numbers_inside ^= true);
     }
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));

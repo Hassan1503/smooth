@@ -381,7 +381,7 @@ nothing of this. They count from the left as ever, and two places mirror what th
 
 What belongs to the layout goes with it: sliders fill up from the right, the scroll mark is on the left, a curve has its newest value on the
 left, menus open to the left of the pointer, and the arrows that point back and on are changed for each other. What means the same everywhere stays:
-pictures, rings, clock times, QR codes, the digits of a code, the keys of a player and how far a song is. A view keeps such a thing with `Ui::fixed`.
+pictures, rings, the battery, clock times, QR codes, the digits of a code, the keys of a player and how far a song is. A view keeps such a thing with `Ui::fixed`.
 
 - The lying bar is mirrored like the taskbar of Windows: the first group begins at the right edge, the clock is at the left. The order that is kept is
   the same, so another language changes nothing in the settings, only the first group is called the right one there. `layout::mirrored` says so to the
@@ -569,9 +569,10 @@ A click on one of them offers to end it, after a question. By then the list may 
 that was started at that moment, and never if Windows cannot go on without it. Neither the desktop nor Smooth can be ended there, nor what belongs to
 Windows, unless it has a window.
 
-On the bar the numbers of memory, of AI limits and of the battery are in their ring or symbol, unless `bar.numbers_inside` is off. They go without the
-sign for percent there, because with it they would be too small to read. A ring that has the mark of a service or a second ring in it has no room for a
-number and keeps it at its side. The batteries of the icon font are too small for one, so `views/bar.rs` draws its own.
+Where memory, AI limits and the battery show a number on the bar, it is in their ring or symbol, unless `bar.numbers_inside` is off. It goes without the
+sign for percent there, or it would be too small to read. A ring that has the mark of a service or a second ring in it has no room for a
+number, so one that is shown stays at its side (`Ai::number_fits`). The batteries of the icon font are too small as well: while the number is in it,
+`views/bar.rs` draws its own.
 
 ## Uninstalling
 
