@@ -339,6 +339,16 @@ pub struct Shortcut {
     /// The file of the shortcut.
     pub file: String,
 }
+impl Shortcut {
+    /// What it goes by when it is more than a program. An app from the Store and the link of a game have no file.
+    fn itself(&self) -> &str {
+        if self.file.is_empty() {
+            &self.id
+        } else {
+            &self.file
+        }
+    }
+}
 
 /// The pins, with those that cannot be started exchanged for the app they stand for. That is a helper pinned
 /// from its window, or a name that only the shortcut on the taskbar uses. If the program is in no list of apps, it
@@ -363,7 +373,7 @@ pub fn mend_pin(p: &str, shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: 
     match app {
         Some(i) => apps[i].0,
         None if known || apps.is_empty() => p,
-        None if exe.is_empty() => shortcut.map_or(p, |s| &s.file),
+        None if exe.is_empty() => shortcut.map_or(p, |s| s.itself()),
         None => exe,
     }
     .to_string()
@@ -374,7 +384,7 @@ pub fn mend_pin(p: &str, shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: 
 pub fn stands_for(s: &Shortcut, apps: &[(&str, &str)], shared: &[&str]) -> String {
     let known = |id: &str| apps.iter().position(|a| !id.is_empty() && a.0.eq_ignore_ascii_case(id));
     let app = known(&s.id).or_else(|| known(&s.file)).or_else(|| match_window("", &s.program, "", "", apps, shared));
-    app.map_or(if s.program.is_empty() { &*s.file } else { &s.program }, |i| apps[i].0).to_string()
+    app.map_or(if s.program.is_empty() { s.itself() } else { &s.program }, |i| apps[i].0).to_string()
 }
 
 /// A window that names itself like a shortcut on the taskbar belongs to that one: it is how the profiles of a browser
@@ -534,6 +544,8 @@ mod tests {
         assert_eq!([of("notes", ""), of("", r"c:\web\WEB.exe")], ["Notes", "Web"]);
         assert_eq!(of(r"C:\Tool\t.exe", r"C:\Tool\t.exe"), r"C:\Tool\t.exe", "the program stays when the shortcut is thrown away");
         assert_eq!(of("Web.Profile2", ""), r"C:\Desk\x.lnk", "with arguments only the shortcut knows them");
+        // The link of a game that is in no list has neither a program nor a file.
+        assert_eq!(stands_for(&Shortcut { id: "steam://rungameid/7".into(), ..Default::default() }, &apps, &["", ""]), "steam://rungameid/7");
     }
     #[test]
     fn apps_used_lately_come_once_and_not_next_to_themselves() {
@@ -667,6 +679,13 @@ mod tests {
         assert_eq!(good, s(&["Edge", "Steam", "Vpn", "Gone", r"C:\other.exe", r"D:\only.exe"]));
         assert_eq!(mend(&good, &shortcuts, &apps, &[]), good);
         assert_eq!(mend(&pins, &shortcuts, &[], &[]), pins, "before the apps are known");
+    }
+    #[test]
+    fn pins_from_the_store_stay_when_the_list_of_apps_comes_without_them() {
+        // Such a shortcut has neither a program nor a file.
+        let shortcuts = ["Calc!App", "Photos!App"].map(|id| Shortcut { id: id.into(), ..Default::default() });
+        let pins = s(&["Calc!App", "Edge", "Photos!App"]);
+        assert_eq!(mend(&pins, &shortcuts, &[("Edge", r"C:\Edge\msedge.exe")], &[""]), pins);
     }
     #[test]
     fn profiles_of_a_browser_stay_apart() {

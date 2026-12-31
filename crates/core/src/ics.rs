@@ -311,6 +311,17 @@ pub fn read_file(path: &Path, most: usize) -> Option<String> {
     String::from_utf8(b).ok()
 }
 
+/// A calendar that was read just now, or the last whole one, kept in the file `copy`: this one may be away, or half written.
+pub fn or_kept(new: Option<String>, copy: &Path) -> String {
+    let kept = std::fs::read_to_string(copy).unwrap_or_default();
+    let Some(new) = new.filter(|t| whole(t)) else { return kept };
+    // Mostly nothing has changed.
+    if new != kept {
+        let _ = crate::store::write_atomic(copy, new.as_bytes());
+    }
+    new
+}
+
 /// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones.
 pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
     let unfolded = unfold(text);
@@ -596,6 +607,23 @@ mod tests {
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
         events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
+    }
+    #[test]
+    fn a_calendar_that_cannot_be_read_keeps_its_last_copy() {
+        let copy = std::env::temp_dir().join(format!("smooth-calendar-copy-{}.ics", std::process::id()));
+        let _ = std::fs::remove_file(&copy);
+        let of = |title: &str| format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:{title}\r\nDTSTART:20261224T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        assert_eq!(or_kept(None, &copy), "", "never seen");
+        assert_eq!(or_kept(Some(of("Dentist")), &copy), of("Dentist"));
+        assert_eq!(or_kept(None, &copy), of("Dentist"), "away");
+        assert_eq!(or_kept(Some(of("Dentist")[..60].into()), &copy), of("Dentist"), "half written");
+        let written = || std::fs::metadata(&copy).unwrap().modified().unwrap();
+        let first = std::time::SystemTime::UNIX_EPOCH;
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(first).unwrap();
+        or_kept(Some(of("Dentist")), &copy);
+        assert_eq!(written(), first, "nothing new to write");
+        assert_eq!((or_kept(Some(of("Lunch")), &copy), or_kept(None, &copy)), (of("Lunch"), of("Lunch")));
+        std::fs::remove_file(copy).unwrap();
     }
     #[test]
     fn local_calendars_saved_with_a_unicode_bom_are_read() {

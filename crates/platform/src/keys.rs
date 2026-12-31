@@ -83,7 +83,7 @@ struct Machine {
     by_hand: bool,
     /// Windows itself has seen a Win key held during this press.
     win_async: bool,
-    /// Hardware timestamp when `win` became true.
+    /// Hardware timestamp of the last press of it. A held key repeats. While `hidden`, also of the keys pressed with it.
     win_at: u32,
     /// Something else was pressed while Win was down, and Windows saw it.
     used: bool,
@@ -94,6 +94,8 @@ struct Machine {
     alt: bool,
     /// Alt as Windows held it before this event. A remapping tool may swallow the Alt that we saw and send Win instead.
     held_alt: bool,
+    /// The same for Win.
+    held_win: bool,
     shift: bool,
     /// Windows itself has seen a Shift key held during this press, and when that began.
     shift_async: bool,
@@ -119,6 +121,7 @@ impl Default for Machine {
             with: false,
             alt: false,
             held_alt: false,
+            held_win: false,
             shift: false,
             shift_async: false,
             shift_at: 0,
@@ -171,27 +174,21 @@ impl Machine {
     /// would be taken for shortcuts.
     fn agree(&mut self, vk: u16, h: Held, now: u32) {
         let win = matches!(VIRTUAL_KEY(vk), VK_LWIN | VK_RWIN);
-        self.held_alt = h.alt;
+        (self.held_alt, self.held_win) = (h.alt, h.win);
         if matches!(VIRTUAL_KEY(vk), VK_LMENU | VK_RMENU | VK_MENU | VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_CONTROL) {
             // These change with this very event.
             return;
         }
-        if self.win && !win && self.hidden {
+        if self.win && self.hidden {
             // Windows is no help here. Long after the last key it was let go of where we could not see it.
             if now.wrapping_sub(self.win_at) >= 5000 {
-                (self.win, self.used, self.hidden) = (false, true, false);
-                self.down[VK_LWIN.0 as usize] = false;
-                self.down[VK_RWIN.0 as usize] = false;
+                self.forget_win();
             }
         } else if self.win && !win {
             if h.win {
                 self.win_async = true;
             } else if self.win_async || self.used || now.wrapping_sub(self.win_at) >= 2000 {
-                self.used = true;
-                self.win = false;
-                self.win_async = false;
-                self.down[VK_LWIN.0 as usize] = false;
-                self.down[VK_RWIN.0 as usize] = false;
+                self.forget_win();
             }
         }
         self.alt &= h.alt;
@@ -208,6 +205,12 @@ impl Machine {
             self.down[VK_RCONTROL.0 as usize] = false;
         }
     }
+    /// It was let go of where we could not see it.
+    fn forget_win(&mut self) {
+        (self.win, self.win_async, self.used, self.hidden) = (false, false, true, false);
+        self.down[VK_LWIN.0 as usize] = false;
+        self.down[VK_RWIN.0 as usize] = false;
+    }
     /// A release has to go where the press went. If Windows saw one and not the other, the key
     /// would stay down for every program.
     fn step(&mut self, vk: u16, down: bool, on: &On, now: u32, injected: bool) -> Verdict {
@@ -217,6 +220,10 @@ impl Machine {
             // it is a press like any other: from a remote desktop, or the button of a mouse.
             if injected && (self.win && self.by_hand || !down && !self.down[i]) {
                 return Verdict::default();
+            }
+            // Not a repeat after such a pause, so this is another press.
+            if down && self.win && !self.held_win && !self.hidden && now.wrapping_sub(self.win_at) >= 2000 {
+                self.forget_win();
             }
             if down && !self.win {
                 self.by_hand = !injected;
@@ -241,13 +248,13 @@ impl Machine {
                 if down {
                     if !was && !self.win {
                         let with = self.alt || self.shift || self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
-                        (self.win, self.win_async, self.used, self.with, self.kept, self.win_at) = (true, false, false, with, false, now);
+                        (self.win, self.win_async, self.used, self.with, self.kept) = (true, false, false, with, false);
                         self.hidden = on.deaf && !on.their_start && (on.win || on.win_only);
+                        // Only the key pressed last repeats, so what we kept before this one was let go of elsewhere.
+                        self.down[..VK_LWIN.0 as usize].iter_mut().zip(self.eaten).for_each(|(down, eaten)| *down &= !eaten);
                     }
-                    if self.hidden {
-                        self.win_at = now;
-                        out.swallow = true;
-                    }
+                    self.win_at = now;
+                    out.swallow = self.hidden;
                 } else if !self.down[VK_LWIN.0 as usize] && !self.down[VK_RWIN.0 as usize] {
                     self.win_async = false;
                     let active = std::mem::replace(&mut self.win, false);
@@ -266,7 +273,8 @@ impl Machine {
             }
             VK_LMENU | VK_RMENU | VK_MENU => {
                 if !down {
-                    if on.switching {
+                    // The shell may have ended the switch before this one a moment ago, and taken this one for over too.
+                    if on.switching || self.alt_kept {
                         out.key = Some(Key::SwitchDone);
                     }
                     out.mask = std::mem::take(&mut self.alt_kept);
@@ -928,6 +936,61 @@ mod tests {
         run(&mut m, &ALL, &[(LWIN, true), (0x4C, true)]);
         m.agree(0x41, Held { win: false, alt: false, shift: false, ctrl: false }, 100);
         assert_eq!(m.step(0x41, true, &ALL, 100, false), Verdict::default(), "just the letter a");
+    }
+    /// As the hook does it: first what Windows says about Win, then the key.
+    fn seen(m: &mut Machine, on: &On, (vk, down): (u16, bool), win: bool, now: u32, injected: bool) -> Verdict {
+        m.agree(vk, Held { win: win && !on.deaf, alt: false, shift: false, ctrl: false }, now);
+        m.step(vk, down, on, now, injected)
+    }
+    #[test]
+    fn win_and_its_shortcuts_work_again_after_a_release_that_never_came() {
+        let deaf = On { deaf: true, ..ALL };
+        // Win+L, or Win+1 for a program that runs as administrator. Windows, or that program, hears the releases, and we do not.
+        for (on, key, does) in [(&ALL, VK_L.0, None), (&ALL, 0x31, Some(Key::App(0, false))), (&deaf, VK_L.0, Some(Key::Native(VK_L.0, false))), (&deaf, 0x31, Some(Key::App(0, false)))] {
+            for letter in [false, true] {
+                let mut m = Machine::default();
+                let mut now = 0;
+                for _ in 0..2 {
+                    seen(&mut m, on, (LWIN, true), false, now, false);
+                    assert_eq!(seen(&mut m, on, (key, true), true, now + 50, false).key, does, "{key:#x} at {now}, deaf {}", on.deaf);
+                    now += 60_000;
+                    if letter {
+                        assert_eq!(seen(&mut m, on, (0x41, true), false, now, false), Verdict::default());
+                        seen(&mut m, on, (0x41, false), false, now + 50, false);
+                        now += 1000;
+                    }
+                }
+                seen(&mut m, on, (LWIN, true), false, now, false);
+                assert_eq!(seen(&mut m, on, (LWIN, false), true, now + 80, false), Verdict { swallow: on.deaf, mask: true, key: Some(Key::Win) }, "{key:#x}, letter {letter}, deaf {}", on.deaf);
+            }
+        }
+        // Only the release of the number is lost.
+        let mut m = Machine::default();
+        run(&mut m, &ALL, &[(LWIN, true), (0x31, true), (LWIN, false)]);
+        assert_eq!(run(&mut m, &ALL, &[(LWIN, true), (0x31, true)])[1].key, Some(Key::App(0, false)));
+    }
+    #[test]
+    fn win_held_back_by_a_tool_and_handed_on_late_opens_no_start() {
+        for (key, kept) in [(VK_SPACE.0, false), (VK_V.0, true)] {
+            let mut m = Machine::default();
+            // Held for three seconds, and it repeats. Windows hears of it only after the other key.
+            for now in (0..3000).step_by(30) {
+                assert_eq!(seen(&mut m, &ALL, (LWIN, true), false, now, false), Verdict::default());
+            }
+            assert_eq!(seen(&mut m, &ALL, (key, true), false, 3000, false).swallow, kept);
+            assert_eq!(seen(&mut m, &ALL, (LWIN, true), false, 3001, true), Verdict::default());
+            seen(&mut m, &ALL, (key, false), true, 3100, false);
+            assert_eq!(seen(&mut m, &ALL, (LWIN, false), true, 6000, false), Verdict { swallow: false, mask: kept, key: None }, "{key:#x}");
+        }
+    }
+    #[test]
+    fn alt_tab_twice_before_the_shell_has_ended_the_first() {
+        let mut m = Machine::default();
+        let on = On { switching: true, ..ALL };
+        run(&mut m, &ALL, &[(ALT, true), (TAB, true)]);
+        assert_eq!(run(&mut m, &on, &[(TAB, false), (ALT, false), (ALT, true), (TAB, true)])[3].key, Some(Key::Switch(false)));
+        // Only now it does, and takes the second for over as well.
+        assert_eq!(run(&mut m, &ALL, &[(TAB, false), (ALT, false)])[1].key, Some(Key::SwitchDone));
     }
     #[test]
     fn deferred_win_and_injected_replay_for_win_space() {

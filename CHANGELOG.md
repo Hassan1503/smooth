@@ -21,6 +21,18 @@ those who use Smooth: what they will notice, in plain words.
 - The settings show at once what Smooth finds out while they are open: what came of asking for your AI limits, whether Windows lets it read
   notifications, and which drives and graphics cards there are. The note that a card does not tell its temperature goes away when it does.
 - The panel of the AI limits has the icons of the programs as soon as they are loaded. After a start that could take up to a minute.
+- The Windows key and its shortcuts work again if Windows lost the end of a press, for example behind the lock screen or while a tool held the
+  key back. Alt+Tab pressed twice quickly no longer leaves the switcher open.
+- Letters typed with AltGr, such as @ or € on many keyboards, no longer start a shortcut of Smooth.
+- Settings loaded from a file of somebody else do not change which programs Smooth starts, nor the commands of your pinned browser profiles. Pin
+  those profiles again on a PC where they were not set up.
+- If several events begin in the same minute, the reminder tells of all of them, not only of the first.
+- Pins from the Microsoft Store and other places that are not in the list of apps stay when that list is read again. The menu to uninstall an app
+  no longer picks an unpacked copy or another version of the program for the one that is installed.
+- A calendar that cannot be read for a while, for example without a network, keeps the last whole copy instead of showing an empty one.
+- A copied file on a server that does not answer no longer holds up the bar when you paste it.
+- If you change `config.toml` by hand and make a slip, Smooth names the line and keeps a copy as `config.broken.toml`, and the file is read
+  again even if your editor saved it as "Unicode".
 
 ## 0.7.1
 

@@ -6,6 +6,7 @@ use crate::stash::Stash;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::Path;
 
 macro_rules! choice {
@@ -1455,17 +1456,31 @@ impl Config {
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
     }
-    /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
-    /// must not throw away what is in use.
-    pub fn changed(text: &str) -> Option<Config> {
-        let t = text.trim_start_matches('\u{feff}');
-        (!t.trim().is_empty() && t.parse::<toml::Table>().is_ok()).then(|| Config::parse(t))
+    /// The settings after somebody else has changed the file, or `None` if it is empty. A slip must not throw away what is in use:
+    /// the error says in which line it is, and a copy stays, since the next change in the program writes over the file.
+    pub fn reread(path: &Path) -> std::io::Result<Option<Config>> {
+        let t = crate::store::text(path, &std::fs::read(path)?);
+        let Err(e) = t.parse::<toml::Table>() else { return Ok((!t.trim().is_empty()).then(|| Config::parse(&t))) };
+        // An editor may be halfway through.
+        if path.metadata()?.modified()?.elapsed().is_ok_and(|t| t.as_secs() < 1) {
+            return Err(ErrorKind::ResourceBusy.into());
+        }
+        let _ = std::fs::copy(path, path.with_extension("broken.toml"));
+        let line = 1 + t.bytes().take(e.span().map_or(0, |s| s.start)).filter(|b| *b == b'\n').count();
+        Err(std::io::Error::new(ErrorKind::InvalidData, format!("{line}: {}", e.message())))
     }
     /// Settings from a file that the user picked. `None` if there are none in it, so that a wrong file does not reset everything.
     pub fn given(text: &str) -> Option<Config> {
         let t: toml::Table = text.trim_start_matches('\u{feff}').parse().ok()?;
         let ours = toml::Table::try_from(Config::default()).ok()?;
         t.iter().any(|(k, v)| v.is_table() && ours.contains_key(k)).then(|| Config::parse(text.trim_start_matches('\u{feff}')))
+    }
+    /// Go by such a file from now on. Which programs start is not for it to say: it may come from somebody else.
+    pub fn take(&mut self, new: Config) {
+        let general = General { welcomed: self.general.welcomed, ..new.general };
+        // A profile of a browser has the command that opens it.
+        let bar = Bar { profiles: std::mem::take(&mut self.bar.profiles), ..new.bar };
+        *self = Config { general, bar, tools: std::mem::take(&mut self.tools), ..new };
     }
     /// The same with one thing changed, written like `status.date="full"`.
     pub fn with(&self, change: &str) -> Option<Config> {
@@ -1531,6 +1546,21 @@ mod tests {
         assert_eq!(new, Config { look: Look { tint: Look::default().tint, ..c.look.clone() }, bar: Bar { hide: Bar::default().hide, ..c.bar.clone() }, ..c.clone() });
         assert_eq!(c.reset(&["bar.pins", "bar.none", "none.at_all"]).bar.pins, None);
         assert_eq!((c.bar.zone(Island::Tray), c.reset(&["bar.order"]).bar.zone(Island::Tray)), (None, Some(Zone::Middle)));
+    }
+    #[test]
+    fn a_file_from_somebody_else_does_not_say_what_starts() {
+        let with = |command: &str, welcomed| {
+            let mut c = Config::parse("[bar]\npins = [\"b.1\", \"b.2\"]");
+            c.bar.profiles.insert("b.1".into(), Profile { command: command.into(), ..Default::default() });
+            (c.tools.file_manager, c.general.welcomed) = (command.into(), welcomed);
+            c
+        };
+        let (own, mut new) = (with(r"C:\own.exe", true), with("cmd.exe /c calc", false));
+        new.bar.profiles.insert("b.2".into(), Profile { command: "cmd.exe".into(), ..Default::default() });
+        new.look.tint = 0.9;
+        let mut c = own.clone();
+        c.take(new);
+        assert_eq!(c, Config { look: Look { tint: 0.9, ..own.look.clone() }, ..own }, "everything else is from the file");
     }
     #[test]
     fn timers_of_ones_own_stay_sensible() {
@@ -1623,13 +1653,33 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_not_whole_changes_nothing() {
-        for t in ["", " \n", "[bar", "[bar]\nhide = "] {
-            assert_eq!(Config::changed(t), None, "{t:?}");
+    fn a_change_by_hand_counts_and_a_slip_in_it_is_not_lost() {
+        let p = std::env::temp_dir().join(format!("smooth-hand-{}.toml", std::process::id()));
+        let copy = p.with_extension("broken.toml");
+        let reread = |bytes: &[u8]| {
+            std::fs::write(&p, bytes).unwrap();
+            Config::reread(&p)
+        };
+        let mut c = Config::default();
+        c.bar.hide = Hide::Always;
+        let text = c.text().unwrap();
+        // As Notepad saves it: plain, with a mark in front, and as what it calls Unicode.
+        let unicode: Vec<u8> = format!("\u{feff}{text}").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for bytes in [text.as_bytes(), format!("\u{feff}{text}").as_bytes(), &unicode] {
+            assert_eq!(reread(bytes).ok(), Some(Some(c.clone())));
         }
-        assert_eq!(Config::changed("\u{feff}[bar]\nhide = \"always\"").unwrap().bar.hide, Hide::Always);
-        let c = Config::default();
-        assert_eq!(Config::changed(&toml::to_string_pretty(&c).unwrap()), Some(c));
+        // An editor may be halfway through.
+        assert!([reread(b""), reread(b" \n")].iter().all(|r| r.as_ref().is_ok_and(|c| c.is_none())) && !copy.exists());
+        for (slip, line) in [("[bar", "1: "), ("[bar]\nhide = ", "2: "), ("[bar]\nhide = \"always\"\n[look\n", "3: ")] {
+            let _ = std::fs::remove_file(&copy);
+            assert!(reread(slip.as_bytes()).is_err_and(|e| e.kind() != ErrorKind::InvalidData) && !copy.exists());
+            let left = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
+            std::fs::File::options().write(true).open(&p).and_then(|f| f.set_modified(left)).unwrap();
+            let e = Config::reread(&p).unwrap_err();
+            assert!(e.kind() == ErrorKind::InvalidData && e.to_string().starts_with(line), "{slip:?}: {e}");
+            assert_eq!(std::fs::read_to_string(&copy).unwrap(), slip);
+        }
+        let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
     }
 
     #[test]

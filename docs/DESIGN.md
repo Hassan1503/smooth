@@ -156,6 +156,10 @@ Start, whatever we do. But it also tells everybody which window comes to the fro
 command its button has, and ours opens (`shell/start.rs`). While theirs is open, Windows gives the keyboard to nobody else, so it has to go first. If
 ours was open already, the key was meant to close it, and it stays closed. Win+E and the like, and Alt+Tab, are left to Windows there.
 
+A key may also stay down in the machine after its release was lost. A press of Win that comes after two seconds without a repeat, while Windows
+itself does not hold the key, is a new press, so the old one is dropped. Not sooner: a tool such as PowerToys holds Win back and hands it on late,
+and that must not open Start. Alt+Tab ends the switcher on Alt even if the shell has not yet ended the one before.
+
 Who wants the Start menu of Windows can have it. Then the hook leaves Win alone and Ctrl+Esc to Windows, nothing is closed any more, and our button
 presses Ctrl+Esc: a hidden taskbar may not listen to its own command.
 
@@ -304,7 +308,8 @@ rest and passes everything else on. The animation is still the one of Windows.
 A window can have an app id of its own. Browsers give the windows of every profile but the first the id of the browser and something after a
 dot, and next to it the name, the picture and the command of the profile (`RelaunchCommand` and its siblings among the properties of the
 window). `wins::profile` reads those, and such a window goes to a button of its own. One that is pinned or hidden is kept in `bar.profiles`,
-as nobody can be asked while it has no window. Screen time counts for the browser.
+as nobody can be asked while it has no window. Screen time counts for the browser. A file with settings from elsewhere brings neither these
+commands nor the programs to start (`Config::take`), as the file may come from somebody else.
 
 ## Windows that are left out
 
@@ -539,7 +544,8 @@ A week begins with the day the region of Windows says, unless another one is cho
 
 A stopwatch is a timer that counts up, and a break after focus is an ordinary timer. So both are in the same place. Each change is written down at once,
 so they also outlive an update and a restart. The sound at the end is the alarm of Windows, played once. Reminders go with the minute of the clock too,
-and one that was slept through is still told while its event has not begun. An event only gets a button to join when its text holds an `https` address
+and one that was slept through is still told while its event has not begun. Events that begin in the same minute are told together, the first one
+with its link. A calendar that cannot be read keeps its last whole copy (`ics::or_kept`). An event only gets a button to join when its text holds an `https` address
 of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
 
 ## Meters
@@ -578,7 +584,7 @@ number, so one that is shown stays at its side (`Ai::number_fits`). The batterie
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
 version, the program the entry shows as its icon, and the folder. A folder that holds several entries proves nothing, and two entries that fit equally
-well are none. Then, and for everything without an entry, the menu leads to *Installed apps* in the settings of Windows.
+well are none. A program in a folder other than the one the entry names is another version or a copy that was only unpacked, so it fits none. Then, and for everything without an entry, the menu leads to *Installed apps* in the settings of Windows.
 
 Packages are removed by Windows directly, games by Steam, and the rest by their own uninstaller. Quite a few of those ask nothing, so Smooth does, and
 names what the entry says: “Git”, not the “Git Bash” that was clicked. As uninstallers copy themselves elsewhere and end at once, the end of the
@@ -611,7 +617,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 
 | | |
 |---|---|
-| `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
+| `config.toml` | settings; read again when somebody else changes it, in any encoding an editor uses; a wrong value falls back alone, a slip is named by its line and kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |

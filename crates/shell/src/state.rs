@@ -1480,6 +1480,25 @@ impl State {
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
+    /// What to say about what will begin, once it is time for that: a title, the rest, and where to join it. `last`: when that was
+    /// asked before.
+    pub fn reminder(&self, last: i64) -> Option<(String, String, Option<String>)> {
+        use smooth_core::date::{minutes, soon};
+        let before = self.cfg.home.remind_minutes * 60;
+        let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, e.place.as_str(), e.link.as_ref()));
+        // Without a time they are kept at midnight.
+        let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, &e.title, "", None));
+        let mut due: Vec<_> = events.chain(own).filter(|e| before > 0 && soon(e.0, before, last, self.now)).collect();
+        // The same one can be in two calendars.
+        due.sort_by_key(|e| (e.0, e.1, e.3.is_none()));
+        due.dedup_by_key(|e| (e.0, e.1));
+        let (&(start, title, place, link), more) = due.split_first()?;
+        // Several have no room for their places: a long one would hide who comes after it.
+        let line = |start, what: &str| [&self.clock(minutes(start)), what].join("  ").trim_end().to_string();
+        let mut rest = line(start, if more.is_empty() { place } else { "" });
+        more.iter().for_each(|e| rest += &format!("\n{}", line(e.0, e.1)));
+        Some((title.clone(), rest, link.cloned()))
+    }
     /// The day so many leaves of the calendar further: months when a `whole` one is open, otherwise weeks.
     pub fn leaf(&self, n: i64, whole: bool) -> Date {
         if whole {
@@ -1518,6 +1537,23 @@ pub mod tests {
             assert_eq!(now(Animations::On, Saving::Always), (true, true));
             assert_eq!(now(Animations::Off, Saving::Never), (false, false));
         }
+    }
+    #[test]
+    fn a_reminder_tells_of_everything_that_begins_then() {
+        let mut st = with(vec![]);
+        let event = |title: &str, place: &str, link: Option<&str>| Event { title: title.into(), place: place.into(), start: 36_000, end: 39_600, all_day: false, link: link.map(str::to_string) };
+        let says = |st: &State| st.reminder(st.now - 60).map(|(title, rest, link)| [title, rest, link.unwrap_or_default()].join("|"));
+        st.now = 35_400;
+        st.events = vec![event("Review", "Small room", None), Event { all_day: true, ..event("Holiday", "", None) }];
+        assert_eq!(says(&st), None, "nobody wants to know");
+        st.cfg.home.remind_minutes = 10;
+        assert_eq!(says(&st).as_deref(), Some("Review|10:00  Small room|"));
+        // The call is in two calendars. Of several only the names are said, so that a long place hides none of them.
+        st.events.extend([event("Call", "", None), event("Call", "Office", Some("https://meet.jit.si/a"))]);
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: 36_000 }, OwnEvent { title: "Lunch".into(), start: 43_200 }];
+        assert_eq!(says(&st).as_deref(), Some("Call|10:00\n10:00  Dentist\n10:00  Review|https://meet.jit.si/a"));
+        st.now += 60;
+        assert_eq!(says(&st), None, "once is enough");
     }
     #[test]
     fn an_app_keeps_its_own_icon_until_the_chosen_one_is_there() {

@@ -505,19 +505,9 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
         let _ = std::fs::create_dir_all(&dir);
         let mut all = vec![];
         for u in &urls {
-            let local = std::path::Path::new(u).is_file();
-            let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = if local {
-                ics::read_file(std::path::Path::new(u), LARGEST).unwrap_or_default()
-            } else {
-                match os::web::get_up_to(u, LARGEST) {
-                    Ok(t) if ics::whole(&t) => {
-                        let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
-                        t
-                    }
-                    _ => std::fs::read_to_string(&copy).unwrap_or_default(),
-                }
-            };
+            let file = Path::new(u);
+            let new = if file.is_file() { ics::read_file(file, LARGEST) } else { os::web::get_up_to(u, LARGEST).ok() };
+            let text = ics::or_kept(new, &dir.join(format!("{:016x}.ics", hash(u))));
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
         all.sort_by_key(|e| e.start);
