@@ -15,7 +15,7 @@ target/fast/smooth.exe --try                    # beside the Windows taskbar, no
 target/fast/smooth.exe --quit                   # ends the running copy
 target/fast/smooth.exe --restore                # brings the Windows taskbar back
 
-cargo fmt --all
+cargo fmt --all                                 # rustfmt.toml allows 200 columns, so long lines are right; do not wrap by hand
 cargo clippy --workspace --all-targets
 cargo test --workspace                          # with --profile fast it shares what the fast build has built
 
@@ -39,7 +39,9 @@ Environment variables for a copy under test:
 - `SMOOTH_SCREEN=1`: uses that monitor only, counted from 0.
 - `SMOOTH_TEST=1`: takes neither the focus nor the clipboard.
 
-CI turns warnings into errors. A `RUSTFLAGS` variable replaces the flags in `.cargo/config.toml`, so it has to repeat `-Ctarget-feature=+crt-static`. Tests marked `#[ignore]` measure or touch the real computer.
+`--install` and `--uninstall` change the real computer like an installer (Start entry, installed apps, autostart). `--guard`, `--watch` and `--handover` are the program starting itself again, for the guard process and for updates: never run them by hand.
+
+CI (`.github/workflows/ci.yml`) runs `cargo fmt --all --check`, clippy and the tests with `--locked` and `RUSTFLAGS=-Dwarnings -Ctarget-feature=+crt-static`, then builds the release for x64 and ARM64. A `RUSTFLAGS` variable replaces the flags in `.cargo/config.toml`, so it has to repeat `-Ctarget-feature=+crt-static`; a `smooth.exe` that mentions `vcruntime140` fails the build. Tests marked `#[ignore]` measure or touch the real computer.
 
 ## Architecture
 
@@ -67,9 +69,11 @@ Many features are two files of the same name, the decision or the parser in `cor
 | `Tick` | appointments made with `at`, `after`, `later` | `app.rs` | `App::tick` |
 | `Act` | a click or a key on something a view declared | `state.rs` | `App::act` in `acts.rs` |
 
-A handler changes `State` and sets bits of `views::topic` in `self.dirty`. `App::settle` then repaints the surfaces whose `views::topics` have one of those bits; without the bit a change is not seen. After that `App::demand` starts and stops everything that costs something (measuring, sound levels, watchers) by what is on show. New periodic work belongs there.
+A handler changes `State` and sets bits of `views::topic` in `self.dirty`. `App::settle` then repaints the surfaces whose `views::topics` have one of those bits; without the bit a change is not seen. So when a view starts to read another part of `State`, add the topic of every place that changes it to that view's arm in `topics`: a missing one is not an error, the view just stays old (the settings pages once missed `LIMITS`, `NOTES` and what measuring found). After that `App::demand` starts and stops everything that costs something (measuring, sound levels, watchers) by what is on show. New periodic work belongs there.
 
 Slow work runs on a thread and answers with a `Msg`. Where a late answer could be wrong, it carries the number of its question (`jobs::Turn`).
+
+`State::now` is written by more than one timer (`Tick::Minute`, `Tick::Clock` while the clock shows seconds) and when a panel opens. Whatever needs "since last time", such as the reminders, keeps a time of its own (`App::minute`); reading the difference from `State::now` finds nothing.
 
 ### What is on the screen
 
@@ -99,4 +103,5 @@ Three things are solved once, below the views:
 - The `windows` crate is pinned. A new API needs its feature in the list in the root `Cargo.toml`.
 - Older versions update themselves by the file names `smooth.exe` and `smooth-arm64.exe` in a release and by the answer `Smooth x.y.z` to `--version`. Neither may change.
 - What users will notice goes into `CHANGELOG.md` under `## Not released yet`, in plain words for them: it becomes the text of the release and what the program shows before it updates.
-- Commit messages are one plain sentence in the imperative, with the issue behind it: `Add Arabic (#1630)`.
+- Commit messages are one plain sentence in the imperative, with the issue behind it: `Add Arabic (#1630)`. In this fork a short body after a blank line may say why.
+- This checkout is a fork: `origin` is `Hassan1503/smooth`, `upstream` is the original `fursonek/smooth`, and the updater (`REPO` in `core/src/release.rs`) still asks the original. Pushing a tag `v*` starts the release workflow, so never push one by accident.
