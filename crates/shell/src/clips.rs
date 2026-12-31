@@ -61,6 +61,17 @@ const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
 const LARGE: usize = 12;
 
+/// Which of the files are still there. A server that is off keeps Windows waiting for most of a minute, so what it cannot tell at
+/// once counts as there: the program that gets the files will see.
+fn there(files: &[String], is: impl Fn(&String) -> bool + Send + 'static) -> Vec<String> {
+    let all = files.to_vec();
+    let (tx, rx) = std::sync::mpsc::channel();
+    util::thread("files", move || {
+        let _ = tx.send(all.into_iter().filter(is).collect());
+    });
+    rx.recv_timeout(Duration::from_millis(200)).unwrap_or_else(|_| files.to_vec())
+}
+
 /// What would stay forever: pictures whose list was lost, and files that were only half written.
 pub fn sweep(stash: &Stash) {
     // Nothing at all on the list can also mean that it could not be read this time.
@@ -303,7 +314,8 @@ impl App {
             StashKind::Code { code, .. } => return clipboard::write_secret(self.link_host(), code),
             StashKind::Text(t) => Some(clipboard::Clip::Text(t.clone())),
             StashKind::Files(f) => {
-                Some(f.iter().inspect(|f| vault::lend(f)).filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files)
+                f.iter().for_each(|f| vault::lend(f));
+                Some(there(f, |f| std::path::Path::new(f).exists())).filter(|f| !f.is_empty()).map(clipboard::Clip::Files)
             }
             StashKind::Image(p) => vault::read(p).ok().map(clipboard::Clip::Png),
         };
@@ -580,5 +592,23 @@ impl App {
             }
         }
         self.aside();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_on_a_server_that_is_off_hold_nobody_up() {
+        let files = ["a", "b"].map(str::to_string);
+        assert_eq!(there(&files, |f| f == "b"), ["b"]);
+        let since = Instant::now();
+        let slow = |_: &String| {
+            std::thread::sleep(Duration::from_secs(3));
+            false
+        };
+        assert_eq!(there(&files, slow), files, "nobody knows yet");
+        assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
     }
 }

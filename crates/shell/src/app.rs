@@ -31,6 +31,7 @@ use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
 use smooth_platform::{audio, badges, keyboard, keys, media, net, notify, power, stats, taskbar, tray, util, vault, wins};
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -1955,11 +1956,7 @@ impl App {
             Msg::Kept(Err(e)) => self.say(tr("That did not work"), &e),
             Msg::Loaded(None) => self.say(tr("That did not work"), tr("This file does not hold settings of Smooth")),
             Msg::Loaded(Some(new)) => {
-                // Which programs start is not for a file to say that may come from somebody else.
-                self.set(|c| {
-                    let general = smooth_core::config::General { welcomed: c.general.welcomed, ..new.general.clone() };
-                    *c = Config { general, tools: std::mem::take(&mut c.tools), ..*new };
-                });
+                self.set(|c| c.take(*new));
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
@@ -3448,17 +3445,9 @@ impl App {
 
     /// Tell about what will begin, for whoever wants that.
     fn remind(&mut self, last: i64) {
-        let (st, before) = (&self.st, self.st.cfg.home.remind_minutes * 60);
-        if before == 0 || self.shared() {
-            return;
-        }
-        let events = st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, e.place.as_str(), &e.link));
-        // Without a time they are kept at midnight.
-        let own = st.own.iter().filter(|e| smooth_core::date::minutes(e.start) != 0).map(|e| (e.start, &e.title, "", &None));
-        let due = events.chain(own).filter(|e| smooth_core::date::soon(e.0, before, last, st.now)).min_by_key(|e| e.0);
-        let Some((title, link, when)) = due.map(|(start, title, place, link)| (title.clone(), link.clone(), [&st.clock(smooth_core::date::minutes(start)), place].join("  "))) else { return };
+        let Some((title, when, link)) = self.st.reminder(last).filter(|_| !self.shared()) else { return };
         let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
-        self.say_long(&title, when.trim_end(), To::Event(link));
+        self.say_long(&title, &when, To::Event(link));
     }
     /// Say something that somebody who has just left the desk should still find.
     fn say_long(&mut self, title: &str, body: &str, to: To) {
@@ -3654,12 +3643,16 @@ impl App {
         if at.is_none() {
             return;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else { return self.after(Tick::Reread, 1000) };
-        self.config_at = at;
-        if let Some(c) = Config::changed(&text) {
-            self.set(|now| *now = c);
-            self.unsaved.config = false;
+        match Config::reread(&path) {
+            Ok(None) => {}
+            Ok(Some(c)) => {
+                self.set(|now| *now = c);
+                self.unsaved.config = false;
+            }
+            Err(e) if e.kind() == ErrorKind::InvalidData => self.say(tr("That did not work"), &format!("{CONFIG}:{e}")),
+            Err(_) => return self.after(Tick::Reread, 1000),
         }
+        self.config_at = at;
     }
 
     pub fn save(&mut self) {

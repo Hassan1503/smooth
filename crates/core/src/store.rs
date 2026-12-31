@@ -27,23 +27,7 @@ fn read_with(path: &Path, open: Open) -> Option<String> {
     for wait in [0, 50, 150, 400, 900] {
         std::thread::sleep(Duration::from_millis(wait));
         match std::fs::read(path).and_then(open) {
-            Ok(b) => {
-                if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
-                    // What Notepad calls Unicode. Keep the original before any lossy recovery, as for UTF-8.
-                    let (pairs, tail) = b.as_chunks::<2>();
-                    let units: Vec<_> = pairs.iter().map(|c| u16::from_le_bytes(*c)).collect();
-                    let text = String::from_utf16(&units);
-                    if !tail.is_empty() || text.is_err() {
-                        let _ = keep_bad(path, true);
-                    }
-                    return Some(text.unwrap_or_else(|_| String::from_utf16_lossy(&units)));
-                }
-                let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&b);
-                if std::str::from_utf8(b).is_err() {
-                    let _ = keep_bad(path, true);
-                }
-                return Some(String::from_utf8_lossy(b).into_owned());
-            }
+            Ok(b) => return Some(text(path, &b)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
             Err(_) => {}
         }
@@ -53,6 +37,25 @@ fn read_with(path: &Path, open: Open) -> Option<String> {
         UNREAD.lock().unwrap().push(path.into());
     }
     None
+}
+
+/// The text in the bytes of a file, however an editor saved it.
+pub fn text(path: &Path, b: &[u8]) -> String {
+    if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
+        // What Notepad calls Unicode. Keep the original before any lossy recovery, as for UTF-8.
+        let (pairs, tail) = b.as_chunks::<2>();
+        let units: Vec<_> = pairs.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        let text = String::from_utf16(&units);
+        if !tail.is_empty() || text.is_err() {
+            let _ = keep_bad(path, true);
+        }
+        return text.unwrap_or_else(|_| String::from_utf16_lossy(&units));
+    }
+    let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(b);
+    if std::str::from_utf8(b).is_err() {
+        let _ = keep_bad(path, true);
+    }
+    String::from_utf8_lossy(b).into_owned()
 }
 
 /// Puts a file aside as `.bad`, with the time of now: it would keep its old one, and how long ago this happened matters.

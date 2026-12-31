@@ -136,6 +136,9 @@ impl Entries {
             }
             if k.icon == file {
                 s += 500;
+            } else if !k.place.is_empty() && !inside(&file, &k.place) {
+                // Another version, or a copy that was only unpacked. The name may still be the same.
+                return 0;
             }
             // The deepest folder is the closest one.
             if !k.place.is_empty() {
@@ -246,6 +249,12 @@ mod tests {
         assert_eq!(found(&l, "Twin B", r"D:\Twins\b.exe"), Some("Twin B"));
         // A part of a name is not the name, and a longer folder is another one.
         assert_eq!(found(&l, "Edit", r"D:\Stuff\Editor2\e.exe"), None);
+    }
+    #[test]
+    fn a_copy_somewhere_else_is_not_the_installed_one() {
+        let l = [e("Blender", r"C:\Program Files\Blender Foundation\Blender 4.2\", "", "MsiExec.exe /X{AB}")];
+        assert_eq!(found(&l, "Blender 4.2", r"C:\Program Files\Blender Foundation\Blender 4.2\blender-launcher.exe"), Some("Blender"));
+        assert_eq!(found(&l, "Blender 3.6", r"D:\Tools\blender-3.6\blender-launcher.exe"), None);
     }
     #[test]
     fn a_web_app_is_not_its_browser() {
